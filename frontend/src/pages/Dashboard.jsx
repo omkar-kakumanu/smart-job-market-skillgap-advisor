@@ -37,24 +37,63 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
     const fetchData = async () => {
       try {
-        const [historyRes, jobsRes] = await Promise.all([
-          skillGapService.getHistory(),
-          jobService.getJobs({ page: 0, size: 5 }),
-        ]);
-        setHistory(historyRes);
-        setJobs(jobsRes.content || []);
+        let historyData = [];
+        let jobsData = [];
+
+        try {
+          const historyRes = await skillGapService.getHistory();
+          if (Array.isArray(historyRes)) {
+            historyData = historyRes;
+          }
+        } catch (_) {}
+
+        if (historyData.length === 0) {
+          try {
+            const localHist = JSON.parse(localStorage.getItem('skillgap_scan_history') || '[]');
+            if (Array.isArray(localHist)) historyData = localHist;
+          } catch (_) {}
+        }
+
+        try {
+          const jobsRes = await jobService.getJobs({ page: 0, size: 5 });
+          if (Array.isArray(jobsRes)) {
+            jobsData = jobsRes;
+          } else if (Array.isArray(jobsRes?.content)) {
+            jobsData = jobsRes.content;
+          }
+        } catch (_) {}
+
+        if (jobsData.length === 0) {
+          try {
+            const localJobs = JSON.parse(localStorage.getItem('skillgap_jobs_db') || '[]');
+            if (Array.isArray(localJobs)) jobsData = localJobs.slice(0, 5);
+          } catch (_) {}
+        }
+
+        if (isMounted) {
+          setHistory(Array.isArray(historyData) ? historyData : []);
+          setJobs(Array.isArray(jobsData) ? jobsData : []);
+        }
       } catch (err) {
-        console.error(err);
+        console.error('Dashboard data fetch error:', err);
+        if (isMounted) {
+          setHistory([]);
+          setJobs([]);
+        }
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     };
     fetchData();
+    return () => { isMounted = false; };
   }, []);
 
-  const latestScan = history.length > 0 ? history[0] : null;
+  const safeHistory = Array.isArray(history) ? history : [];
+  const safeJobs = Array.isArray(jobs) ? jobs : [];
+  const latestScan = safeHistory.length > 0 ? safeHistory[0] : null;
 
   const isAdminOrRecruiter = 
     user?.role === 'ROLE_ADMIN' || 
@@ -358,14 +397,14 @@ const Dashboard = () => {
           />
           <StatCard
             title="Active Requisitions"
-            value={jobs.length || 3}
+            value={safeJobs.length || 3}
             icon={Briefcase}
             color="amber"
             subtitle="Matching enterprise roles"
           />
           <StatCard
             title="Completed Evaluations"
-            value={history.length || 1}
+            value={safeHistory.length || 1}
             icon={Activity}
             color="rose"
             subtitle="Historical analysis records"
@@ -412,9 +451,9 @@ const Dashboard = () => {
               <h3 className="text-lg font-bold text-gray-900 dark:text-white">Recent Competency Evaluations</h3>
               {loading ? (
                 <SkeletonLoader count={2} />
-              ) : history.length > 0 ? (
+              ) : safeHistory.length > 0 ? (
                 <div className="divide-y divide-gray-200/50 dark:divide-gray-800/50">
-                  {history.slice(0, 3).map((item) => (
+                  {safeHistory.slice(0, 3).map((item) => (
                     <div key={item.id} className="py-3 flex items-center justify-between">
                       <div>
                         <h4 className="font-semibold text-sm text-gray-900 dark:text-white">{item.targetJobTitle}</h4>
@@ -456,7 +495,7 @@ const Dashboard = () => {
                 <SkeletonLoader count={3} />
               ) : (
                 <div className="space-y-3">
-                  {jobs.map((job) => (
+                  {safeJobs.map((job) => (
                     <div key={job.id} className="p-3 rounded-2xl bg-white/40 dark:bg-darkcard/40 border border-gray-200/30 dark:border-gray-800/30">
                       <h4 className="font-semibold text-sm text-gray-900 dark:text-white">{job.title}</h4>
                       <p className="text-xs text-gray-500">{job.company} &bull; {job.location}</p>
